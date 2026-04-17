@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import CanvasDisplay from './CanvasDisplay'
+import CityToCityPath from './CityToCityPath'
 import { GAEngine } from './GAEngine'
 import type { GAControlConfig, GASnapshot, Point } from './types'
 
@@ -50,6 +51,7 @@ export default function App() {
   const [control, setControl] = useState<GAControlConfig>(INITIAL_CONTROL_CONFIG)
   const [snapshot, setSnapshot] = useState<GASnapshot>(EMPTY_SNAPSHOT)
   const [bestRoute, setBestRoute] = useState<number[] | null>(null)
+  const [highlightPath, setHighlightPath] = useState<number[] | null>(null)
   const [isRunning, setIsRunning] = useState(false)
   const [randomCityCount, setRandomCityCount] = useState(DEFAULT_RANDOM_CITY_COUNT)
 
@@ -108,6 +110,7 @@ export default function App() {
 
     const nextCities = [...cities, point]
     setIsRunning(false)
+    setHighlightPath(null)
     setCities(nextCities)
     initializeEngineWithCities(nextCities)
   }
@@ -122,6 +125,7 @@ export default function App() {
     }))
 
     setIsRunning(false)
+    setHighlightPath(null)
     setCities(nextCities)
     initializeEngineWithCities(nextCities)
   }
@@ -145,6 +149,7 @@ export default function App() {
 
   const handleReset = () => {
     setIsRunning(false)
+    setHighlightPath(null)
 
     if (cities.length === 0) {
       syncSnapshot(engineRef.current.initialize([]))
@@ -156,6 +161,7 @@ export default function App() {
 
   const handleClearCities = () => {
     setIsRunning(false)
+    setHighlightPath(null)
     setCities([])
     syncSnapshot(engineRef.current.initialize([]))
   }
@@ -314,6 +320,12 @@ export default function App() {
               </button>
             </div>
 
+            <CityToCityPath
+              cities={cities}
+              bestRoute={bestRoute}
+              onHighlightPath={setHighlightPath}
+            />
+
             <p className="mt-4 text-xs leading-relaxed text-slate-500">
               Engine dang su dung Tournament Selection + Ordered Crossover + Swap
               Mutation. Toc do mo phong: {GENERATIONS_PER_SECOND} generation/giay.
@@ -328,6 +340,7 @@ export default function App() {
                   height={CANVAS_HEIGHT}
                   cities={cities}
                   route={bestRoute}
+                  highlightPath={highlightPath}
                   onAddCity={handleAddCity}
                 />
               </div>

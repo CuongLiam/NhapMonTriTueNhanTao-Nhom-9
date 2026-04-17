@@ -6,6 +6,7 @@ interface CanvasDisplayProps {
   height?: number
   cities: Point[]
   route: number[] | null
+  highlightPath?: number[] | null
   onAddCity?: (point: Point) => void
 }
 
@@ -111,11 +112,63 @@ function drawCities(context: CanvasRenderingContext2D, cities: Point[]): void {
   })
 }
 
+function drawHighlightedPath(
+  context: CanvasRenderingContext2D,
+  cities: Point[],
+  highlightPath: number[],
+): void {
+  if (highlightPath.length < 2) {
+    return
+  }
+
+  const startCity = cities[highlightPath[0]]
+  const endCity = cities[highlightPath[highlightPath.length - 1]]
+
+  if (!startCity || !endCity) {
+    return
+  }
+
+  context.save()
+  context.strokeStyle = '#dc2626'
+  context.lineWidth = 5
+  context.lineJoin = 'round'
+  context.lineCap = 'round'
+  context.setLineDash([10, 6])
+  context.beginPath()
+  context.moveTo(startCity.x, startCity.y)
+
+  for (let i = 1; i < highlightPath.length; i += 1) {
+    const city = cities[highlightPath[i]]
+
+    if (!city) {
+      context.restore()
+      return
+    }
+
+    context.lineTo(city.x, city.y)
+  }
+
+  context.stroke()
+  context.setLineDash([])
+
+  context.fillStyle = '#ef4444'
+  context.beginPath()
+  context.arc(startCity.x, startCity.y, 8, 0, Math.PI * 2)
+  context.fill()
+
+  context.fillStyle = '#b91c1c'
+  context.beginPath()
+  context.arc(endCity.x, endCity.y, 8, 0, Math.PI * 2)
+  context.fill()
+  context.restore()
+}
+
 export default function CanvasDisplay({
   width = 800,
   height = 600,
   cities,
   route,
+  highlightPath,
   onAddCity,
 }: CanvasDisplayProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -129,6 +182,14 @@ export default function CanvasDisplay({
 
     return route.join('-')
   }, [route])
+
+  const highlightSignature = useMemo(() => {
+    if (!highlightPath || highlightPath.length === 0) {
+      return 'none'
+    }
+
+    return highlightPath.join('-')
+  }, [highlightPath])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -180,6 +241,10 @@ export default function CanvasDisplay({
         )
       }
 
+      if (highlightPath && highlightPath.length > 1) {
+        drawHighlightedPath(context, cities, highlightPath)
+      }
+
       drawCities(context, cities)
     }
 
@@ -202,7 +267,7 @@ export default function CanvasDisplay({
         animationFrameRef.current = null
       }
     }
-  }, [cities, height, route, routeSignature, width])
+  }, [cities, height, highlightPath, highlightSignature, route, routeSignature, width])
 
   const handleCanvasClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
     if (!onAddCity) {
