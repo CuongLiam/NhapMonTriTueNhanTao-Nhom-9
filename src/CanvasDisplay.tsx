@@ -204,8 +204,12 @@ export default function CanvasDisplay({
       return
     }
 
-    const prevRoute = previousRouteRef.current
     const nextRoute = route ? [...route] : null
+    const prevRoute = nextRoute ? previousRouteRef.current : null
+
+    if (!nextRoute) {
+      previousRouteRef.current = null
+    }
 
     if (animationFrameRef.current) {
       cancelAnimationFrame(animationFrameRef.current)

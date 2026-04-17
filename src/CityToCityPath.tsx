@@ -1,108 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useState } from 'react'
 import type { Point } from './types'
 
 interface CityToCityPathProps {
   cities: Point[]
-  bestRoute: number[] | null
   onHighlightPath?: (path: number[] | null) => void
 }
 
 interface CityPathResult {
-  fromCity: number
-  toCity: number
   path: number[]
   distance: number
-}
-
-interface CityPairQuery {
-  fromCity: number
-  toCity: number
-}
-
-function clampIndex(value: number, maxIndex: number): number {
-  if (Number.isNaN(value)) {
-    return 0
-  }
-
-  return Math.max(0, Math.min(maxIndex, Math.round(value)))
-}
-
-function edgeDistance(cities: Point[], current: number, next: number): number {
-  const currentCity = cities[current]
-  const nextCity = cities[next]
-
-  if (!currentCity || !nextCity) {
-    return Number.POSITIVE_INFINITY
-  }
-
-  return Math.hypot(nextCity.x - currentCity.x, nextCity.y - currentCity.y)
-}
-
-function findShortestArcOnBestTour(
-  cities: Point[],
-  bestRoute: number[] | null,
-  fromCity: number,
-  toCity: number,
-): CityPathResult | null {
-  if (!bestRoute || bestRoute.length < 2 || cities.length < 2) {
-    return null
-  }
-
-  const cityToPosition = new Map<number, number>()
-
-  bestRoute.forEach((cityIndex, position) => {
-    cityToPosition.set(cityIndex, position)
-  })
-
-  const fromPosition = cityToPosition.get(fromCity)
-  const toPosition = cityToPosition.get(toCity)
-
-  if (fromPosition === undefined || toPosition === undefined) {
-    return null
-  }
-
-  if (fromCity === toCity) {
-    return {
-      fromCity,
-      toCity,
-      path: [fromCity],
-      distance: 0,
-    }
-  }
-
-  const routeSize = bestRoute.length
-
-  const walkArc = (step: 1 | -1): CityPathResult => {
-    const path = [bestRoute[fromPosition]]
-    let distance = 0
-    let currentPosition = fromPosition
-
-    while (currentPosition !== toPosition) {
-      const nextPosition = (currentPosition + step + routeSize) % routeSize
-      const currentCityIndex = bestRoute[currentPosition]
-      const nextCityIndex = bestRoute[nextPosition]
-
-      distance += edgeDistance(cities, currentCityIndex, nextCityIndex)
-      path.push(nextCityIndex)
-      currentPosition = nextPosition
-    }
-
-    return {
-      fromCity,
-      toCity,
-      path,
-      distance,
-    }
-  }
-
-  const forwardArc = walkArc(1)
-  const backwardArc = walkArc(-1)
-
-  if (forwardArc.distance <= backwardArc.distance) {
-    return forwardArc
-  }
-
-  return backwardArc
+  hops: number
+  k: number
 }
 
 function formatDistance(value: number): string {
@@ -113,92 +21,203 @@ function formatDistance(value: number): string {
   return value.toFixed(2)
 }
 
-export default function CityToCityPath({
-  cities,
-  bestRoute,
-  onHighlightPath,
-}: CityToCityPathProps) {
-  const [fromCity, setFromCity] = useState(0)
-  const [toCity, setToCity] = useState(1)
-  const [activeQuery, setActiveQuery] = useState<CityPairQuery | null>(null)
+function euclideanDistance(a: Point, b: Point): number {
+  return Math.hypot(b.x - a.x, b.y - a.y)
+}
 
-  const maxIndex = useMemo(() => Math.max(0, cities.length - 1), [cities.length])
+function buildKNNGraph(cities: Point[], k: number): Array<Array<{ to: number; dist: number }>> {
+  return Array.from({ length: cities.length }, (_, sourceIndex) => {
+    const neighbors: Array<{ to: number; dist: number }> = []
 
-  const result = useMemo(() => {
-    if (!activeQuery) {
-      return null
+    for (let targetIndex = 0; targetIndex < cities.length; targetIndex += 1) {
+      if (sourceIndex === targetIndex) {
+        continue
+      }
+
+      neighbors.push({
+        to: targetIndex,
+        dist: euclideanDistance(cities[sourceIndex], cities[targetIndex]),
+      })
     }
 
-    return findShortestArcOnBestTour(
-      cities,
-      bestRoute,
-      activeQuery.fromCity,
-      activeQuery.toCity,
-    )
-  }, [activeQuery, bestRoute, cities])
+    neighbors.sort((a, b) => a.dist - b.dist)
+    return neighbors.slice(0, Math.min(k, neighbors.length))
+  })
+}
 
-  useEffect(() => {
-    onHighlightPath?.(result?.path ?? null)
-  }, [onHighlightPath, result])
-
-  const handleFindPath = () => {
-    const normalizedFrom = clampIndex(fromCity, maxIndex)
-    const normalizedTo = clampIndex(toCity, maxIndex)
-
-    setFromCity(normalizedFrom)
-    setToCity(normalizedTo)
-
-    const nextResult = findShortestArcOnBestTour(cities, bestRoute, normalizedFrom, normalizedTo)
-
-    setActiveQuery({
-      fromCity: normalizedFrom,
-      toCity: normalizedTo,
-    })
-
-    if (!nextResult) {
-      onHighlightPath?.(null)
+function dijkstraKNN(cities: Point[], fromCity: number, toCity: number, k: number): CityPathResult {
+  if (fromCity === toCity) {
+    return {
+      path: [fromCity],
+      distance: 0,
+      hops: 0,
+      k,
     }
   }
 
-  const handleClearHighlight = () => {
-    setActiveQuery(null)
+  const graph = buildKNNGraph(cities, k)
+  const cityCount = cities.length
+  const distance = new Array<number>(cityCount).fill(Number.POSITIVE_INFINITY)
+  const previous = new Array<number>(cityCount).fill(-1)
+  const unvisited = new Set<number>(Array.from({ length: cityCount }, (_, index) => index))
+
+  distance[fromCity] = 0
+
+  while (unvisited.size > 0) {
+    let current = -1
+
+    unvisited.forEach((cityIndex) => {
+      if (current === -1 || distance[cityIndex] < distance[current]) {
+        current = cityIndex
+      }
+    })
+
+    if (current === -1 || distance[current] === Number.POSITIVE_INFINITY) {
+      break
+    }
+
+    if (current === toCity) {
+      break
+    }
+
+    unvisited.delete(current)
+
+    graph[current].forEach((edge) => {
+      const candidate = distance[current] + edge.dist
+
+      if (candidate < distance[edge.to]) {
+        distance[edge.to] = candidate
+        previous[edge.to] = current
+      }
+    })
+  }
+
+  if (distance[toCity] === Number.POSITIVE_INFINITY) {
+    return {
+      path: [],
+      distance: Number.POSITIVE_INFINITY,
+      hops: 0,
+      k,
+    }
+  }
+
+  const path: number[] = []
+
+  for (let node = toCity; node !== -1; node = previous[node]) {
+    path.unshift(node)
+  }
+
+  return {
+    path,
+    distance: distance[toCity],
+    hops: Math.max(0, path.length - 1),
+    k,
+  }
+}
+
+export default function CityToCityPath({
+  cities,
+  onHighlightPath,
+}: CityToCityPathProps) {
+  const [fromCity, setFromCity] = useState('')
+  const [toCity, setToCity] = useState('')
+  const [result, setResult] = useState<CityPathResult | null>(null)
+  const [showPath, setShowPath] = useState(false)
+
+  const handleFindPath = () => {
+    if (cities.length < 2) {
+      onHighlightPath?.(null)
+      return
+    }
+
+    const parsedFrom = Number(fromCity)
+    const parsedTo = Number(toCity)
+
+    if (!Number.isFinite(parsedFrom) || !Number.isFinite(parsedTo)) {
+      onHighlightPath?.(null)
+      return
+    }
+
+    const maxCityIndex = cities.length - 1
+    const normalizedFrom = Math.max(0, Math.min(maxCityIndex, Math.round(parsedFrom)))
+    const normalizedTo = Math.max(0, Math.min(maxCityIndex, Math.round(parsedTo)))
+    const k = Math.min(5, maxCityIndex)
+
+    if (normalizedFrom === normalizedTo) {
+      setResult({
+        path: [normalizedFrom],
+        distance: 0,
+        hops: 0,
+        k,
+      })
+      setShowPath(false)
+      onHighlightPath?.(null)
+      return
+    }
+
+    const shortestPath = dijkstraKNN(cities, normalizedFrom, normalizedTo, k)
+    const canVisualizePath = shortestPath.path.length > 1 && Number.isFinite(shortestPath.distance)
+
+    setResult(shortestPath)
+    setShowPath(canVisualizePath)
+    onHighlightPath?.(canVisualizePath ? shortestPath.path : null)
+  }
+
+  const handleHidePath = () => {
+    setShowPath(false)
     onHighlightPath?.(null)
   }
 
-  const queryDisabled = cities.length < 2 || !bestRoute
+  const handleClearResult = () => {
+    setResult(null)
+    setShowPath(false)
+    onHighlightPath?.(null)
+  }
+
+  const queryDisabled =
+    cities.length < 2 ||
+    fromCity.trim() === '' ||
+    toCity.trim() === '' ||
+    fromCity === toCity
 
   return (
     <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-3">
       <p className="text-sm font-semibold text-slate-800">City-to-City Shortest Path</p>
       <p className="mt-1 text-xs leading-relaxed text-slate-500">
-        Tim duong ngan nhat tren best tour hien tai, vi du tu city 9 den city 40.
+        Dijkstra tren KNN graph (k=5). Vi du: tim duong di ngan nhat tu city 9 den city 40.
       </p>
 
       <div className="mt-3 grid grid-cols-2 gap-2">
         <label className="text-xs text-slate-600">
-          From city
-          <input
-            type="number"
-            min={0}
-            max={maxIndex}
-            step={1}
+          From
+          <select
             value={fromCity}
-            onChange={(event) => setFromCity(Number(event.target.value))}
+            onChange={(event) => setFromCity(event.target.value)}
             className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-800 outline-none ring-teal-500 focus:ring-2"
-          />
+          >
+            <option value="">City...</option>
+            {cities.map((_, index) => (
+              <option key={`${index}-from`} value={index}>
+                #{index}
+              </option>
+            ))}
+          </select>
         </label>
 
         <label className="text-xs text-slate-600">
-          To city
-          <input
-            type="number"
-            min={0}
-            max={maxIndex}
-            step={1}
+          To
+          <select
             value={toCity}
-            onChange={(event) => setToCity(Number(event.target.value))}
+            onChange={(event) => setToCity(event.target.value)}
             className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-800 outline-none ring-teal-500 focus:ring-2"
-          />
+          >
+            <option value="">City...</option>
+            {cities.map((_, index) => (
+              <option key={`${index}-to`} value={index}>
+                #{index}
+              </option>
+            ))}
+          </select>
         </label>
       </div>
 
@@ -213,28 +232,42 @@ export default function CityToCityPath({
         </button>
         <button
           type="button"
-          onClick={handleClearHighlight}
-          disabled={!activeQuery}
+          onClick={handleHidePath}
+          disabled={!showPath}
           className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:text-slate-400"
         >
-          Clear Path
+          Hide Path
         </button>
       </div>
 
       {result ? (
         <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
           <p>
-            Shortest path {result.fromCity} -&gt; {result.toCity}: {formatDistance(result.distance)}
+            Distance: {formatDistance(result.distance)} | Hops: {result.hops} | K={result.k}
           </p>
-          <p className="mt-1 break-words text-[11px] text-emerald-800">
-            Route: {result.path.join(' -> ')}
-          </p>
+          {result.path.length > 0 ? (
+            <p className="mt-1 break-words text-[11px] text-emerald-800">
+              Route: {result.path.map((index) => `#${index}`).join(' -> ')}
+            </p>
+          ) : (
+            <p className="mt-1 text-[11px] text-red-700">
+              Khong tim thay duong di tren KNN graph.
+            </p>
+          )}
+
+          <button
+            type="button"
+            onClick={handleClearResult}
+            className="mt-2 rounded-lg border border-emerald-300 bg-white px-2 py-1 text-[11px] font-semibold text-emerald-800 transition hover:bg-emerald-100"
+          >
+            Clear Result
+          </button>
         </div>
       ) : (
         <p className="mt-3 text-xs text-slate-500">
           {queryDisabled
-            ? 'Can it nhat 2 city de truy van duong di.'
-            : 'Nhap city bat dau/ket thuc roi bam Find Path.'}
+            ? 'Chon 2 city khac nhau de tim duong di.'
+            : 'Nhan Find Path de ve duong di ngan nhat giua 2 city.'}
         </p>
       )}
     </div>

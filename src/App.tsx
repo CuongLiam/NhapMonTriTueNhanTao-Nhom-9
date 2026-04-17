@@ -62,10 +62,17 @@ export default function App() {
     setBestRoute(next.globalBest?.chromosome ?? null)
   }
 
-  const initializeEngineWithCities = (nextCities: Point[]) => {
-    engineRef.current.updateConfig(engineTuning)
-    const nextSnapshot = engineRef.current.initialize(nextCities)
-    syncSnapshot(nextSnapshot)
+  const resetGaState = () => {
+    setSnapshot(EMPTY_SNAPSHOT)
+    setBestRoute(null)
+  }
+
+  const prepareCities = (nextCities: Point[]) => {
+    setIsRunning(false)
+    setHighlightPath(null)
+    setCities(nextCities)
+    engineRef.current.setCities(nextCities)
+    resetGaState()
   }
 
   useEffect(() => {
@@ -109,10 +116,7 @@ export default function App() {
     }
 
     const nextCities = [...cities, point]
-    setIsRunning(false)
-    setHighlightPath(null)
-    setCities(nextCities)
-    initializeEngineWithCities(nextCities)
+    prepareCities(nextCities)
   }
 
   const handleGenerateRandomCities = () => {
@@ -124,10 +128,7 @@ export default function App() {
       y: padding + Math.random() * (CANVAS_HEIGHT - padding * 2),
     }))
 
-    setIsRunning(false)
-    setHighlightPath(null)
-    setCities(nextCities)
-    initializeEngineWithCities(nextCities)
+    prepareCities(nextCities)
   }
 
   const handleStart = () => {
@@ -135,8 +136,11 @@ export default function App() {
       return
     }
 
+    engineRef.current.updateConfig(engineTuning)
+
     if (snapshot.populationSize === 0) {
-      initializeEngineWithCities(cities)
+      const initialSnapshot = engineRef.current.initialize(cities)
+      syncSnapshot(initialSnapshot)
     }
 
     lastStepTimeRef.current = performance.now()
@@ -150,20 +154,16 @@ export default function App() {
   const handleReset = () => {
     setIsRunning(false)
     setHighlightPath(null)
-
-    if (cities.length === 0) {
-      syncSnapshot(engineRef.current.initialize([]))
-      return
-    }
-
-    initializeEngineWithCities(cities)
+    engineRef.current.setCities(cities)
+    resetGaState()
   }
 
   const handleClearCities = () => {
     setIsRunning(false)
     setHighlightPath(null)
     setCities([])
-    syncSnapshot(engineRef.current.initialize([]))
+    engineRef.current.setCities([])
+    resetGaState()
   }
 
   const updateControl = <K extends keyof GAControlConfig>(key: K, value: number) => {
@@ -322,7 +322,6 @@ export default function App() {
 
             <CityToCityPath
               cities={cities}
-              bestRoute={bestRoute}
               onHighlightPath={setHighlightPath}
             />
 
