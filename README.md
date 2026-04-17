@@ -1,16 +1,19 @@
-# TSP Visualizer - Genetic Algorithm (React + TypeScript)
+# TSP Visualizer (React + TypeScript)
 
-## 1. Giới thiệu
+Ứng dụng mô phỏng trực quan 2 bài toán trên cùng một tập thành phố:
 
-Đây là ứng dụng web mô phỏng thuật toán **Genetic Algorithm (GA)** để giải bài toán **Traveling Salesman Problem (TSP)**.
+- Tối ưu vòng tour TSP bằng **Genetic Algorithm (GA)**
+- Tìm đường đi ngắn nhất giữa 2 thành phố bằng **Dijkstra trên K-Nearest Neighbors Graph (KNN Graph)**
 
-Ứng dụng cho phép:
-- Tạo các thành phố bằng cách click trực tiếp lên canvas.
-- Sinh ngẫu nhiên nhiều thành phố.
-- Chạy thuật toán GA theo thời gian thực.
-- Quan sát tuyến đường tốt nhất được cải thiện qua từng thế hệ (generation).
+Mục tiêu của dự án là học thuật, giúp quan sát rõ cách các thuật toán hoạt động theo thời gian thực.
 
-Mục tiêu chính của dự án là hỗ trợ học tập, trực quan hóa và trình bày nguyên lý hoạt động của GA trong bài toán tối ưu tổ hợp.
+## 1. Điểm nổi bật
+
+- Vẽ thành phố trực tiếp trên canvas hoặc sinh ngẫu nhiên.
+- **Không vẽ route TSP ngay từ đầu**; chỉ bắt đầu có route sau khi bấm `Start`.
+- Cập nhật generation liên tục để thấy quá trình tiến hóa của GA.
+- Có panel `City-to-City Shortest Path` để truy vấn đường đi giữa 2 city (ví dụ `#9 -> #40`).
+- Highlight đường đi truy vấn trực tiếp trên canvas.
 
 ## 2. Công nghệ sử dụng
 
@@ -18,140 +21,142 @@ Mục tiêu chính của dự án là hỗ trợ học tập, trực quan hóa v
 - TypeScript
 - Vite
 - Tailwind CSS
-- HTML5 Canvas (để vẽ thành phố và đường đi)
+- HTML5 Canvas
 
-## 3. Chức năng chính
+## 3. Các thuật toán đã sử dụng
 
-- **Visualization**:
-  - Canvas không gian 2D (mặc định 800x600).
-  - Thành phố hiển thị dưới dạng điểm tròn có đánh số.
-  - Đường đi là các đoạn thẳng nối các thành phố.
-  - Có hiệu ứng chuyển tuyến đường giữa route cũ và route mới theo generation.
+## 3.1. Khoảng cách Euclid
 
-- **Điều khiển thuật toán**:
-  - Start: bắt đầu tiến hóa.
-  - Pause: tạm dừng.
-  - Reset: khởi tạo lại quần thể từ bộ thành phố hiện tại.
-  - Clear: xóa toàn bộ thành phố.
+Khoảng cách giữa 2 thành phố:
 
-- **Tùy chỉnh tham số GA**:
-  - Population Size
-  - Mutation Rate
-  - Crossover Rate
+$$
+d(i,j)=\sqrt{(x_j-x_i)^2+(y_j-y_i)^2}
+$$
 
-- **Dữ liệu thời gian thực**:
-  - Generation hiện tại
-  - Best Distance (quãng đường tốt nhất đã tìm được)
-  - Số lượng thành phố
-  - Kích thước quần thể
+Đây là nền tảng chung cho cả GA và Dijkstra-KNN.
 
-## 4. Thuật toán Genetic Algorithm trong dự án
+## 3.2. Genetic Algorithm cho TSP
 
-### 4.1 Biểu diễn cá thể
+### Biểu diễn cá thể
 
-Mỗi cá thể là một mảng hoán vị các chỉ số thành phố, ví dụ:
+Mỗi cá thể là một hoán vị chỉ số city, ví dụ:
 
 ```ts
 [0, 3, 1, 2]
 ```
 
-Mảng này biểu diễn thứ tự đi qua các thành phố.
+### Hàm mục tiêu và fitness
 
-### 4.2 Hàm khoảng cách và fitness
+Với route $c_0, c_1, ..., c_{n-1}$:
 
-Khoảng cách Euclid giữa hai thành phố:
-
-\[
-d(i,j)=\sqrt{(x_j-x_i)^2+(y_j-y_i)^2}
-\]
-
-Tổng quãng đường của một tour:
-
-\[
+$$
 D=\sum_{k=0}^{n-1} d(c_k, c_{(k+1)\bmod n})
-\]
+$$
 
-Fitness:
-
-\[
+$$
 f=\frac{1}{D+\epsilon}
-\]
+$$
 
-Distance càng nhỏ thì fitness càng lớn.
+Trong đó $D$ là tổng quãng đường vòng kín; $D$ càng nhỏ thì fitness càng tốt.
 
-### 4.3 Chu trình tiến hóa
+### Chu trình tiến hóa mỗi generation
 
-Mỗi generation thực hiện theo thứ tự:
+1. Sắp xếp population theo distance tăng dần.
+2. Giữ elitism (top cá thể tốt nhất) sang thế hệ mới.
+3. Chọn cha mẹ bằng **Tournament Selection**.
+4. Lai ghép bằng **Ordered Crossover (OX)**.
+5. Đột biến bằng **Swap Mutation**.
+6. Tính lại distance/fitness và cập nhật global best.
 
-1. Giữ lại elite (elitism).
-2. Chọn cha mẹ bằng **Tournament Selection**.
-3. Lai ghép bằng **Ordered Crossover (OX)**.
-4. Đột biến bằng **Swap Mutation**.
-5. Tạo quần thể mới và cập nhật global best.
+## 3.3. Dijkstra trên KNN Graph (City-to-City)
+
+Để truy vấn đường đi giữa 2 city, dự án không đi trên full graph mà dùng **KNN Graph**:
+
+1. Với mỗi city, nối cạnh đến $k$ city gần nhất (hiện tại dùng $k=5$, hoặc nhỏ hơn nếu số city ít).
+2. Chạy **Dijkstra** từ city nguồn đến city đích.
+3. Trả về:
+- `path`: dãy city theo thứ tự đi qua
+- `distance`: tổng quãng đường
+- `hops`: số cạnh đi qua
+
+Ý nghĩa: KNN Graph tạo bài toán đường đi nhiều chặng (multi-hop) thực tế hơn, thay vì luôn ưu tiên nối thẳng 2 điểm.
+
+## 4. Luồng hoạt động UI
+
+1. Người dùng thêm city (click canvas) hoặc `Generate Random Cities`.
+2. App reset trạng thái GA về rỗng (chưa có route).
+3. Bấm `Start` để khởi tạo population và bắt đầu tiến hóa.
+4. Canvas hiển thị route tốt nhất và cập nhật theo generation.
+5. Người dùng chọn `From` và `To` ở panel City-to-City, bấm `Find Path` để hiện kết quả Dijkstra-KNN.
 
 ## 5. Cấu trúc mã nguồn
 
 ```bash
 src/
-  App.tsx            # Điều phối UI + vòng lặp generation
-  CanvasDisplay.tsx  # Vẽ canvas và animation route
-  GAEngine.ts        # Lõi thuật toán GA (TypeScript thuần)
-  types.ts           # Định nghĩa kiểu dữ liệu Point, Individual, Snapshot
-  index.css          # Tailwind + style nền chung
-  main.tsx           # Entry point React
+  App.tsx              # Điều phối state, GA loop, điều khiển UI
+  GAEngine.ts          # Lõi GA (selection/crossover/mutation/evaluation)
+  CanvasDisplay.tsx    # Vẽ city, TSP route, path highlight
+  CityToCityPath.tsx   # Dijkstra-KNN cho truy vấn city-to-city
+  types.ts             # Các type chính (Point, Individual, Snapshot...)
+  index.css            # Tailwind + global styles
+  main.tsx             # Entry point
+  TspSolver.jsx        # File tham khảo giao diện/ý tưởng nâng cao
 ```
 
-## 6. Cách cài đặt và chạy
+## 6. Cài đặt và chạy
 
-### Yêu cầu
+Yêu cầu:
 
 - Node.js >= 18
 - npm
 
-### Cài đặt
+Chạy local:
 
 ```bash
 npm install
-```
-
-### Chạy môi trường phát triển
-
-```bash
 npm run dev
 ```
 
-### Build production
+Build production:
 
 ```bash
 npm run build
 ```
 
-### Kiểm tra lint
+Lint:
 
 ```bash
 npm run lint
 ```
 
-## 7. Hướng dẫn sử dụng nhanh
+## 7. Hướng dẫn demo nhanh
 
-1. Click lên canvas để thêm thành phố hoặc bấm **Generate Random Cities**.
-2. Chỉnh các tham số Population Size, Mutation Rate, Crossover Rate.
-3. Bấm **Start** để bắt đầu GA.
-4. Quan sát Generation và Best Distance thay đổi theo thời gian.
-5. Dùng **Pause** để dừng tạm thời, **Reset** để chạy lại từ đầu trên cùng bộ thành phố.
+1. Bấm `Generate Random Cities` (ví dụ 24 city).
+2. Bấm `Start` để chạy GA, quan sát `Generation` và `Best Distance`.
+3. Bấm `Pause` nếu cần dừng.
+4. Ở panel `City-to-City Shortest Path`, chọn `From = #9`, `To = #40` (nếu có đủ city), bấm `Find Path`.
+5. Quan sát thông tin `Distance`, `Hops`, `Route` và đường highlight trên canvas.
 
-## 8. Ý nghĩa học thuật
+## 8. Gợi ý cấu hình GA
 
-Dự án thể hiện rõ mối liên hệ giữa:
-- **Mô hình dữ liệu bài toán TSP** (city, route, distance)
-- **Toán tử di truyền GA** (selection, crossover, mutation)
-- **Trực quan hóa tiến hóa** qua animation route theo generation
+- Bài toán nhỏ (10-20 city):
+  - Population: 60-120
+  - Mutation Rate: 0.03-0.08
+- Bài toán vừa (30-60 city):
+  - Population: 120-250
+  - Mutation Rate: 0.05-0.12
 
-Nội dung phù hợp để báo cáo môn nhập môn trí tuệ nhân tạo và minh họa cách thuật toán heuristic tìm nghiệm gần tối ưu.
+Lưu ý thực nghiệm: population lớn tăng chất lượng nghiệm nhưng sẽ tốn thời gian hơn.
 
-## 9. Định hướng mở rộng
+## 9. Hạn chế hiện tại
 
-- Thêm biểu đồ hội tụ Best Distance theo thời gian.
-- Thêm tùy chọn tốc độ chạy (generation/giây).
-- Thử nghiệm thêm các phép lai ghép khác (PMX, CX).
-- So sánh GA với Simulated Annealing hoặc Ant Colony Optimization.
+- Chưa có Web Worker cho tính toán nền khi số city rất lớn.
+- Chưa có biểu đồ convergence theo thời gian.
+- KNN dùng k cố định (chưa có UI chỉnh k).
+
+## 10. Hướng phát triển tiếp
+
+- Thêm biểu đồ `best distance vs generation`.
+- Cho phép đổi thuật toán pathfinder (A*, BFS trên graph rời rạc).
+- So sánh nhiều phép lai TSP (OX, PMX, CX) cùng một bộ city.
+- Tách engine chạy trên Web Worker để tăng mượt UI ở population lớn.
